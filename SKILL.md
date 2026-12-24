@@ -47,17 +47,25 @@ Look at `shots.jpg`. For each camera angle (cuts back to the same angle count on
 
 `t` is the time printed for that frame. `nut_*` are the two ends of the nut and `end_*` the two ends of fret wire `end_fret`, on the bass (low E) and treble edge of the fretboard. Use 12 (the double dot) when you can see it, otherwise any clear fret from 7 up. Count the wires from the nut to be sure: a one-fret error spoils everything. With a capo, still mark the real nut.
 
+**Nut out of frame?** Mark the fret wires you can see instead, at least 4 and better 8 or more, each as `[bass end, treble end]`:
+
+```json
+[{"t": 0.2, "frets": {"7": [[91, 575], [89, 750]], "8": [[180, 595], [182, 764]], "12": [[433, 646], [450, 804]], "15": [[557, 668], [579, 825]]}}]
+```
+
+Number them from the inlays: counting from the nut, the double dot comes just before wire 12, single dots just before wires 3, 5, 7, 9, 15, 17 and 19.
+
 ```bash
 PY SKILL/scripts/neck.py mark WORK
 ```
 
-Open `mark.jpg`. In the "corrected" rows the nut must be at the right end, tick 1 on the first wire, and the inlay dots inside frets 3, 5, 7, 9 and 12. If not, fix the points and repeat; this takes a second. Then:
+Open `mark.jpg`. In the "corrected" rows (or "from N frets") every tick must sit on a wire and the inlay dots inside frets 3, 5, 7, 9 and 12, with the nut, if visible, at the right end. If not, fix the points and repeat; this takes a second. Then:
 
 ```bash
 PY SKILL/scripts/neck.py track WORK
 ```
 
-Check `grid.jpg` the same way. If many frames are missing, add a reference for the angle it lost.
+It matches every frame with your reference, then follows the neck frame by frame wherever that match is poor, such as when the guitar swings or blurs. Check `grid.jpg` the same way. If many frames are missing, add a reference for the angle it lost.
 
 ## 4. Place the notes
 

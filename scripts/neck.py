@@ -12,6 +12,7 @@ from common import load, save
 W, H, TOP, BOT, NUT = 1500, 150, 60, 116, 1475   # flat view: bass string on top, nut on the right
 LEN = 2030                                        # nut to bridge in flat pixels
 MID = (TOP + BOT) / 2
+GOOD, BAD = .55, .3  # match score: trust the frame / the neck is not there
 wire = lambda n: NUT - LEN * (1 - 2 ** (-n / 12))
 
 
@@ -66,6 +67,14 @@ def shots(work):
 
 
 def corners(r):
+    if "frets" in r:  # nut out of frame: any wires that can be seen, {"7": [bass end, treble end], ...}
+        ns = sorted(map(int, r["frets"]))
+        if len(ns) < 4: sys.exit(f"The reference at t={r['t']} needs at least 4 marked frets, better 6 or more.")
+        src = np.float32([p for n in ns for p in r["frets"][str(n)]])
+        dst = np.float32([p for n in ns for p in ((wire(n), TOP), (wire(n), BOT))])
+        a, b = wire(ns[0]), wire(ns[-1])
+        d = np.float32([(a, TOP), (a, BOT), (b, BOT), (b, TOP)])
+        return cv2.perspectiveTransform(d[None], cv2.findHomography(dst, src, 0)[0])[0], d
     x = wire(r["end_fret"])
     return np.float32([r["nut_bass"], r["nut_treble"], r["end_treble"], r["end_bass"]]), np.float32([(NUT, TOP), (NUT, BOT), (x, BOT), (x, TOP)])
 
@@ -99,18 +108,33 @@ def edges(flat):
     return np.log1p(abs(cv2.Sobel(g, cv2.CV_32F, 1, 0)) + abs(cv2.Sobel(g, cv2.CV_32F, 0, 1)))
 
 
-def polish(ref_edges, flat):
+def seen(P, shape):
+    """Which part of the flat neck lies inside the picture."""
+    return cv2.erode(cv2.warpPerspective(np.full(shape[:2], 255, "u1"), P, (W, H)), np.ones((9, 9)))
+
+
+def score(r, flat, P, shape):
+    """How well this flat neck matches the reference, -1..1. The hand hides part of it, so good is about .5."""
+    m = (seen(P, shape) > 0) & (r["m"] > 0)
+    m[:TOP - 22] = m[BOT + 22:] = False
+    if m.sum() < 5000: return 0.
+    a, b = (cv2.GaussianBlur(e, (0, 0), 1.5)[m] for e in (r["e"], edges(flat)))
+    return float(np.corrcoef(a, b)[0, 1]) if a.std() > 1e-3 and b.std() > 1e-3 else 0.
+
+
+def polish(r, flat, P, shape):
     """Second alignment on the flat neck itself: removes the tilt left by body-only tracking."""
+    ref_edges = r["e"]
     y0, y1, k = TOP - 22, BOT + 22, .5
     e = cv2.resize(edges(flat)[y0:y1], None, fx=k, fy=k)
     try:
-        c, A = cv2.findTransformECC(cv2.resize(ref_edges[y0:y1], None, fx=k, fy=k), e, np.eye(2, 3, dtype="f4"), cv2.MOTION_AFFINE, (3, 25, 1e-4), None, 5)
+        c, A = cv2.findTransformECC(cv2.resize(ref_edges[y0:y1], None, fx=k, fy=k), e, np.eye(2, 3, dtype="f4"), cv2.MOTION_AFFINE, (3, 25, 1e-4), cv2.resize(seen(P, shape)[y0:y1], None, fx=k, fy=k, interpolation=cv2.INTER_NEAREST), 5)
     except cv2.error:
         return None
     if c < .35: return None
     S = np.array([[k, 0, 0], [0, k, -y0 * k], [0, 0, 1]])
     A = np.linalg.inv(S) @ np.vstack([A, [0, 0, 1]]) @ S
-    p = np.float32([[(NUT, TOP), (NUT, BOT), (wire(15), BOT), (wire(15), TOP)]])
+    p = r["d"][None]
     return A if abs(cv2.perspectiveTransform(p, A) - p).max() < 45 else None
 
 
@@ -149,9 +173,11 @@ def work_chunk(a):
         j, n, q = pos
         P = cv2.getPerspectiveTransform(np.float32(q), refs[j]["d"])
         flat = cv2.warpPerspective(im, P, (W, H))
-        A = polish(refs[j]["e"], flat)
-        if A is not None: flat = cv2.warpPerspective(im, np.linalg.inv(A) @ P, (W, H))
-        out.append((t, j, n, cv2.imencode(".jpg", flat, [1, 92])[1]))
+        A = polish(refs[j], flat, P, im.shape)
+        if A is not None:
+            P = np.linalg.inv(A) @ P
+            flat = cv2.warpPerspective(im, P, (W, H))
+        out.append((t, j, n, cv2.imencode(".jpg", flat, [1, 92])[1], P, score(refs[j], flat, P, im.shape)))
 
     for t, im in read_at(cap(work), sorted(want | anchors)):
         if t not in anchors:
@@ -168,6 +194,65 @@ def work_chunk(a):
         held, last = [], (t, pos) if pos else None
     for u, f in held: emit(u, f, locate(f))
     return out
+
+
+def follow(a):
+    """Carry the neck from a good frame through a stretch where matching failed, one video frame at a time.
+    Aligning with the reference after every step keeps small errors from adding up."""
+    work, r, j, P, t0, t1, want = a
+    cv2.setNumThreads(1)
+    fps, back = cap(work).get(cv2.CAP_PROP_FPS) or 25, t1 < t0
+    at = {int(round(t * fps)): t for t in want}
+    i0, i1 = sorted((int(round(t0 * fps)), int(round(t1 * fps))))
+    ix = sorted(set(range(i0, i1 + 1, max(1, round(fps / 30)))) | set(at) | {i0})
+    # Video only decodes forwards, so going back needs whole blocks in memory.
+    blocks = [ix[i:i + 24] for i in range(0, len(ix), 24)][::-1] if back else [ix]
+    out, prev, lost, Hm = [], None, 0, np.linalg.inv(P)
+    for b in blocks:
+        ims = zip(b, (im for _, im in read_at(cap(work), [i / fps for i in b])))
+        for i, im in list(ims)[::-1] if back else ims:
+            g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+            if prev is not None:
+                x0, x1 = r["d"][2][0], r["d"][0][0]
+                box = np.float32([[(x0 - 150, TOP - 45), (x0 - 150, BOT + 30), (x1, BOT + 12), (x1, TOP - 12)]])
+                m = np.zeros_like(g)
+                cv2.fillPoly(m, [cv2.perspectiveTransform(box, Hm)[0].astype(int)], 255)
+                p = cv2.goodFeaturesToTrack(prev, 500, .004, 6, mask=m)
+                if p is None or len(p) < 12: return out
+                lk = dict(winSize=(31, 31), maxLevel=5)
+                n, ok, _ = cv2.calcOpticalFlowPyrLK(prev, g, p, None, **lk)
+                q, ok2, _ = cv2.calcOpticalFlowPyrLK(g, prev, n, None, **lk)
+                k = (ok.ravel() == 1) & (ok2.ravel() == 1) & (np.linalg.norm(q - p, axis=2).ravel() < 1.5)
+                A, inl = cv2.estimateAffine2D(p[k], n[k], ransacReprojThreshold=2.5) if k.sum() >= 12 else (None, None)
+                if A is None or inl.sum() < 12: return out
+                Hm = np.vstack([A, [0, 0, 1]]) @ Hm
+                P = np.linalg.inv(Hm)
+                A = polish(r, cv2.warpPerspective(im, P, (W, H)), P, im.shape)
+                if A is not None: Hm = Hm @ (.4 * np.eye(3) + .6 * A)  # part of the way: one blurred frame must not throw it off
+                P = np.linalg.inv(Hm)
+                flat = cv2.warpPerspective(im, P, (W, H))
+                v = score(r, flat, P, im.shape)
+                lost = lost + 1 if v < BAD else 0
+                if lost > 12: return out
+                if i in at: out.append((at[i], j, int(inl.sum()), cv2.imencode(".jpg", flat, [1, 92])[1], P, v))
+            prev = g
+    return out
+
+
+def fill(work, refs, got, want, pool):
+    """Matching against a still loses a neck that swings or blurs. Follow it there from the nearest good frames."""
+    best = {g[0]: g for g in got}
+    good = sorted([(g[0], g[1], g[4]) for g in got if g[5] >= GOOD] + [(r["t"], j, cv2.getPerspectiveTransform(r["q"], r["d"])) for j, r in enumerate(refs)], key=lambda g: g[0])
+    ok, jobs = {g[0] for g in good}, []
+    slim = [{k: r[k] for k in "edm"} for r in refs]
+    for a, b in zip([None] + good, good + [None]):
+        gap = [t for t in want if t not in ok and (a is None or t > a[0]) and (b is None or t < b[0])]
+        if not gap: continue
+        if a: jobs.append((work, slim[a[1]], a[1], a[2], a[0], gap[-1], gap))
+        if b: jobs.append((work, slim[b[1]], b[1], b[2], b[0], gap[0], gap))
+    for g in sum(pool.map(follow, jobs, chunksize=1), []):
+        if g[0] not in best or g[5] > best[g[0]][5]: best[g[0]] = g
+    return sorted((g for g in best.values() if g[5] >= BAD), key=lambda g: g[0])
 
 
 def refine(flat, last=15):
@@ -234,13 +319,20 @@ def mark(work):
         q, d = corners(r)
         P = cv2.getPerspectiveTransform(q, d)
         raw = cv2.warpPerspective(im, P, (W, H))
+        if "frets" in r:
+            pts = [(np.float32(p), wire(int(n)), y) for n, ends in r["frets"].items() for p, y in zip(ends, (TOP, BOT))]
+            off = cv2.perspectiveTransform(np.float32([[a for a, _, _ in pts]]), P)[0] - np.float32([b[1:] for b in pts])
+            r["fitted"] = q.round(1).tolist()
+            sheet.append(grid(raw, f"ref {i} t={t}: from {len(r['frets'])} frets"))
+            print(f"reference {i}: marked wires miss an even fretboard by {abs(off[:, 0]).mean():.1f} px, worst {abs(off[:, 0]).max():.1f}: " + ("good" if abs(off[:, 0]).max() < 12 else "weak: check the fret numbers and the marks"))
+            continue
         M, fit = refine(raw)
         r["fitted"] = cv2.perspectiveTransform(d[None], np.linalg.inv(M @ P))[0].round(1).tolist()
         sheet += [grid(raw, f"ref {i} t={t}: as marked"), grid(cv2.warpPerspective(raw, M, (W, H)), f"ref {i}: corrected, fit {fit:.2f}")]
         print(f"reference {i}: fit {fit:.2f} " + ("good" if fit > .25 else "weak: mark the corners again more precisely, or pick a frame with less of the hand in view"))
     save(work, "neck.json", refs)
     cv2.imwrite(str(Path(work) / "mark.jpg"), np.vstack(sheet))
-    print("Look at mark.jpg: in the corrected rows the nut must sit at the right end and every yellow tick on a fret wire.")
+    print("Look at mark.jpg: every yellow tick must sit on a fret wire, and the nut, if marked, at the right end.")
 
 
 def track(work):
@@ -250,13 +342,15 @@ def track(work):
         t, im = next(read_at(cap(work), [r["t"]]))
         q, d = np.float32(r["fitted"]), corners(r)[1]
         r["q"], r["d"], r["f"] = q, d, feats(im, q)
-        r["e"] = edges(cv2.warpPerspective(im, cv2.getPerspectiveTransform(q, d), (W, H)))
+        P = cv2.getPerspectiveTransform(q, d)
+        r["e"], r["m"] = edges(cv2.warpPerspective(im, P, (W, H))), seen(P, im.shape)
     on = sorted({round(n["t"], 3) for n in J["notes"] if "ghost" not in n})
     # Evenly spaced frames, not just the note times: fingers.py also has to find out if sound and picture are in sync.
     want = np.arange(0, J["duration"] - .1, .05).round(3).tolist()
     n = max(1, min(6, (os.cpu_count() or 2) - 2))
     with mp.get_context("spawn").Pool(n) as p:
         got = sorted(sum(p.map(work_chunk, [(work, c.tolist(), refs) for c in np.array_split(want, n * 3) if len(c)], chunksize=1), []), key=lambda g: g[0])
+        got = fill(work, refs, got, want, p)
     if len(got) < len(want) * .5:
         print(f"WARNING: neck found in only {len(got)} of {len(want)} frames. Mark another reference frame for the missing shots.")
     img = [cv2.imdecode(g[3], 1) for g in got]
@@ -272,7 +366,7 @@ def track(work):
         for i in ix[np.linspace(0, len(ix) - 1, 5).astype(int)]: sheet.append(grid(img[i], f"t={got[i][0]:.2f}"))
     cv2.imwrite(str(Path(work) / "grid.jpg"), np.vstack(sheet))
     flat = [g[3] for g in got]
-    np.savez(Path(work) / "hand.npz", t=[g[0] for g in got], ref=ref, inliers=[g[2] for g in got], bg=np.stack(bgs), size=[len(f) for f in flat], data=np.concatenate(flat))
+    np.savez(Path(work) / "hand.npz", t=[g[0] for g in got], ref=ref, inliers=[g[2] for g in got], score=[g[5] for g in got], P=[g[4] for g in got], bg=np.stack(bgs), size=[len(f) for f in flat], data=np.concatenate(flat))
     gaps = [t for t in on if min(abs(t - g[0]) for g in got) > .15]
     print("Now look at grid.jpg: yellow ticks must sit on the fret wires, and tick 1 on the first fret.")
     print(f"{len(got)} frames flattened. Notes with no view of the neck: {len(gaps)}" + (f", first at {gaps[0]:.2f}s" if gaps else ""))

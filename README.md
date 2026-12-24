@@ -77,6 +77,7 @@ Measured, not promised:
 | Notes found, solo jazz guitar video, 625 hand-checked notes | 623 found, 2 extra |
 | String and fret, same video, before any review | 98% match |
 | String and fret from sound alone, same video | 61% match |
+| String and fret, a moving lead-guitar clip with the nut out of frame, 66 notes | 58 match (14 from sound alone) |
 | Notes found, synthetic test piece with known notes (`tests/`) | 60 of 64, none extra |
 
 The reference tab for the first video was itself made with an early version of these scripts and then checked by hand against the film, so treat those figures as a best case.
@@ -95,7 +96,7 @@ Time: on an M1 MacBook with 8 GB, the scripts need about 3 minutes for a 2.5-min
 ## How it works
 
 1. **Hear.** A neural network trained on guitar recordings finds every note's pitch, start and end. Two passes are averaged to cut false notes.
-2. **See.** Claude marks the neck once per camera angle. The scripts then follow it through the video, flatten it and find the hand by comparing it with the empty fretboard, so skin tone and guitar colour don't matter. They also check whether sound and picture are in sync.
+2. **See.** Claude marks the neck once per camera angle. The scripts then follow it through the video, even when the guitar swings or the nut is out of frame, flatten it and find the hand by comparing it with the empty fretboard, so skin tone and guitar colour don't matter. They also check whether sound and picture are in sync.
 3. **Place.** The easiest path through all possible positions that agrees with the picture.
 4. **Review.** Claude looks at a picture of the hand for every note and fixes what doesn't fit, then sets bar lines and chords.
 5. **Engrave.** A PDF, with checks that no note was lost and every fret sounds the pitch that was heard.
@@ -115,6 +116,7 @@ Time: on an M1 MacBook with 8 GB, the scripts need about 3 minutes for a 2.5-min
 | `scripts/engrave.py` | The PDF |
 | `references/song-json.md` | Every setting for a song |
 | `tests/test_pipeline.py` | End-to-end test |
+| `tests/test_neck.py` | Neck tracking test |
 
 You can run the scripts by hand in that order; `SKILL.md` explains each step.
 
