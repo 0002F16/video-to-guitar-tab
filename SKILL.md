@@ -69,6 +69,13 @@ It matches every frame with your reference, then follows the neck frame by frame
 
 ## 4. Place the notes
 
+**Capo.** Look for one in the shots before placing anything, and set `"capo"` in `song.json` to the real fret it sits on. From then on:
+
+- Every fret in the tab, in `fix` and in your messages counts from the capo: the capo is 0, so real fret 8 with a capo on 1 is written 7.
+- The ruler above the review strips shows real frets from the nut, because it follows the picture. Subtract the capo before typing a number read from it.
+- Chord names are at sounding pitch, not the shape. Say so in `tempo` or `text` when there is a capo.
+- After changing `capo` or `tuning`, rerun `fingers.py` and `score.py`, and recheck every `fix`.
+
 ```bash
 PY SKILL/scripts/fingers.py WORK
 ```
@@ -113,10 +120,10 @@ This lists evidence for slurs, bends and vibrato. The evidence is weak on its ow
 PY SKILL/scripts/engrave.py WORK "Title - Player - guitar tab.pdf"
 ```
 
-It stops if any note, chord or mark was lost. Turn the pages into images and look at every one for collisions, crowded bars and wrong text. The design is deliberate (book typeface, no notation key, letter or A4), so change content through `song.json`, not the style, unless asked.
+It stops if any note, chord or mark was lost, or if a fret, counted from the capo, does not give the pitch that was heard. Turn the pages into images and look at every one for collisions, crowded bars and wrong text. The design is deliberate (book typeface, no notation key, letter or A4), so change content through `song.json`, not the style, unless asked.
 
 Save the PDF where the user asked, or beside their other files, and never overwrite a file you did not make.
 
 ## 8. Report
 
-In a few plain sentences: where the PDF is, how many bars and notes, whether positions came from the video or from sound alone, which passages are least certain (with times), and what you left out. Do not claim a playthrough nobody has done. If the piece is probably under copyright and the user talks about selling or publishing, mention once that this needs permission from the rights holder.
+In a few plain sentences: where the PDF is, how many bars and notes, whether positions came from the video or from sound alone, which passages are least certain (with times), and what you left out. With a capo, say that the numbers count from it. Do not claim a playthrough nobody has done. If the piece is probably under copyright and the user talks about selling or publishing, mention once that this needs permission from the rights holder.

@@ -41,7 +41,7 @@ One file per song, in the work folder. Everything is optional except `downbeats`
 | `credits` | Shown top right, e.g. the composer |
 | `paper` | `letter` or `a4` |
 | `tuning` | Open strings, low to high, without the capo |
-| `capo` | Frets in the tab are counted from the capo |
+| `capo` | Real fret the capo sits on. Frets in the tab and in `fix` are counted from it: the capo is 0 |
 | `sync` | Seconds to add to the sound's time to find the matching picture. Negative: the picture runs ahead. Leave out to measure it automatically |
 | `drop` / `keep` | Remove a note / bring back a "ghost" |
 | `add` | A missing note: start `t`, end `off`, pitch `p`. Added notes get ids 10000, 10001, ... in the order listed |

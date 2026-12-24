@@ -6,7 +6,7 @@ from reportlab.lib.pagesizes import A4, letter
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from common import STANDARD, load
+from common import STANDARD, load, tuning
 from score import chord_parts, meter
 
 FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
@@ -315,11 +315,15 @@ class Tab:
 
     def run(s):
         c, W, H, cfg = s.c, s.W, s.H, s.cfg
+        open_ = tuning(cfg)
+        for n in (n for b in s.bars for q in b["beats"] for e in q["ev"] for n in e["n"] + e["grace"]):
+            if open_[6 - n["s"]] + n["f"] != n["p"]:
+                sys.exit(f"note {n['id']}: string {n['s']} fret {n['f']}, counted from the capo, is not {n['name']}. If tuning or capo changed, rerun fingers.py and score.py.")
         size = 25
         while c.stringWidth(s.title, "B", size) > W - 2 * M: size -= 1
         s.text(W / 2, H - 52, s.title, "B", size, "center"); s.text(W / 2, H - 69, s.sub, "I", 11.5, "center")
         t = cfg.get("tuning", STANDARD)
-        info = ("Standard tuning" if t == STANDARD else "Tuning, low to high: " + " ".join(str(x).rstrip("0123456789") for x in t)) + (f", capo on fret {cfg['capo']}" if cfg.get("capo") else "")
+        info = ("Standard tuning" if t == STANDARD else "Tuning, low to high: " + " ".join(str(x).rstrip("0123456789") for x in t)) + (f", capo on fret {cfg['capo']} (tab numbers count from the capo)" if cfg.get("capo") else "")
         s.text(M, H - 88, info.replace("#", "♯").replace("b", "♭") if t != STANDARD else info, "R", 9.5)
         s.text(W - M, H - 88, cfg.get("credits", ""), "R", 9.5, "right")
         first = next(b for b in s.bars if not b["pickup"])

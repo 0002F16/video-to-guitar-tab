@@ -117,6 +117,7 @@ Time: on an M1 MacBook with 8 GB, the scripts need about 3 minutes for a 2.5-min
 | `references/song-json.md` | Every setting for a song |
 | `tests/test_pipeline.py` | End-to-end test |
 | `tests/test_neck.py` | Neck tracking test |
+| `tests/test_capo.py` | Capo numbering test |
 
 You can run the scripts by hand in that order; `SKILL.md` explains each step.
 
