@@ -323,8 +323,8 @@ class Tab:
         while c.stringWidth(s.title, "B", size) > W - 2 * M: size -= 1
         s.text(W / 2, H - 52, s.title, "B", size, "center"); s.text(W / 2, H - 69, s.sub, "I", 11.5, "center")
         t = cfg.get("tuning", STANDARD)
-        info = ("Standard tuning" if t == STANDARD else "Tuning, low to high: " + " ".join(str(x).rstrip("0123456789") for x in t)) + (f", capo on fret {cfg['capo']} (tab numbers count from the capo)" if cfg.get("capo") else "")
-        s.text(M, H - 88, info.replace("#", "♯").replace("b", "♭") if t != STANDARD else info, "R", 9.5)
+        info = ("Standard tuning" if t == STANDARD else "Tuning, low to high: " + " ".join(str(x).rstrip("0123456789") for x in t).replace("#", "♯").replace("b", "♭")) + (f", capo on fret {cfg['capo']} (tab numbers count from the capo)" if cfg.get("capo") else "")
+        s.text(M, H - 88, info, "R", 9.5)
         s.text(W - M, H - 88, cfg.get("credits", ""), "R", 9.5, "right")
         first = next(b for b in s.bars if not b["pickup"])
         if "tempo" in cfg or not cfg.get("rubato"):
